@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql import delete, select, tuple_
 from sqlalchemy.sql.functions import func
 
-from anibridge.app import log
 from anibridge.app.config.database import db
 from anibridge.app.core.mappings import MappingsClient
+from anibridge.app.logging import get_logger
 from anibridge.app.models.db.animap import AnimapEntry, AnimapMapping, AnimapProvenance
 from anibridge.app.models.db.housekeeping import Housekeeping
 from anibridge.app.utils.memory import release_memory
@@ -29,6 +29,8 @@ __all__ = [
     "AnimapClient",
     "AnimapEdge",
 ]
+
+log = get_logger(__name__)
 
 
 class AnimapEdge(msgspec.Struct, frozen=True):
@@ -378,6 +380,14 @@ class AnimapClient:
     async def sync_db(self) -> None:
         """Synchronize the local database with the upstream mappings."""
         mappings = await self.mappings_client.load_mappings()
+        if not self.mappings_client.is_snapshot_complete():
+            log.error("Mappings refresh was incomplete; keeping the existing database")
+            del mappings
+            self.mappings_client.clear_cache()
+            await self.mappings_client.close()
+            release_memory()
+            return
+
         provenance_by_descriptor = self.mappings_client.get_provenance()
 
         curr_mappings_hash = self.mappings_client.get_content_hash()

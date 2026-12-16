@@ -55,6 +55,10 @@ export interface MappingOverridePayload {
     targets: TargetPayload[];
 }
 
+export interface MappingConfigPayload {
+    includes: string[];
+}
+
 export type RangeOrigin = "upstream" | "custom";
 export type TargetOrigin = "upstream" | "custom" | "mixed";
 
@@ -90,6 +94,13 @@ export interface MappingDetail {
     scope: string | null;
     layers: MappingLayers;
     targets: MappingTarget[];
+}
+
+export interface MappingConfig {
+    mappings_url: string;
+    includes: string[];
+    path: string;
+    format: string;
 }
 
 export interface ListMappingsResponse {
@@ -190,10 +201,17 @@ export interface ConfigDocumentResponse {
     content: string;
     mtime?: number | null;
     schema?: Record<string, unknown> | null;
+    settings?: Record<string, unknown> | null;
+    settings_error?: string | null;
 }
 
 export interface ConfigDocumentUpdateRequest {
     content: string;
+    expected_mtime?: number | null;
+}
+
+export interface ConfigStructuredUpdateRequest {
+    settings: Record<string, unknown>;
     expected_mtime?: number | null;
 }
 

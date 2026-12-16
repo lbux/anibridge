@@ -2,7 +2,7 @@
 
 import asyncio
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import msgspec.json
 import yaml
@@ -15,7 +15,6 @@ from anibridge.utils.mappings import (
     parse_mapping_descriptor,
 )
 
-from anibridge.app import config
 from anibridge.app.config.settings import get_config
 from anibridge.app.core.mappings import MappingsClient
 from anibridge.app.exceptions import (
@@ -25,10 +24,13 @@ from anibridge.app.exceptions import (
 )
 from anibridge.app.web.state import get_app_state
 
+if TYPE_CHECKING:
+    from anibridge.app.core.sched import SchedulerClient
+
 __all__ = ["MappingOverridesService", "get_mapping_overrides_service"]
 
 
-def _sort_keys(obj: Any) -> Any:
+def _sort_keys(obj: object) -> object:
     """Recursively sort dictionary keys for deterministic JSON output."""
     if isinstance(obj, dict):
         return {k: _sort_keys(v) for k, v in sorted(obj.items())}
@@ -45,11 +47,12 @@ class MappingOverridesService:
     def __init__(self) -> None:
         """Initialise synchronization primitives for override operations."""
         self._lock = asyncio.Lock()
+        self._config = get_config()
         self._mapping_client = MappingsClient(
-            config.data_path, get_config().mappings_url
+            self._config.data_path, self._config.mappings_url
         )
 
-    def _ensure_scheduler(self):
+    def _ensure_scheduler(self) -> SchedulerClient:
         """Ensure the scheduler is available and return it."""
         scheduler = get_app_state().scheduler
         if not scheduler:
@@ -58,9 +61,11 @@ class MappingOverridesService:
 
     def _resolve_custom_file(self) -> tuple[Path, str]:
         """Determine the path and format of the custom mappings override file."""
-        candidates = [config.data_path / name for name in MappingsClient.MAPPING_FILES]
+        candidates = [
+            self._config.data_path / name for name in MappingsClient.MAPPING_FILES
+        ]
         if not candidates or not candidates[0].exists():
-            return config.data_path / "mappings.json", "json"
+            return self._config.data_path / "mappings.json", "json"
         if candidates[0].suffix.lower() == ".json":
             return candidates[0], "json"
         return candidates[0], "yaml"
@@ -99,12 +104,15 @@ class MappingOverridesService:
 
     async def _load_upstream(self) -> dict[str, Any]:
         """Load the upstream mappings payload (without merging custom)."""
-        upstream_url = get_config().mappings_url
+        upstream_url = self._config.mappings_url
         if not upstream_url:
             return {}
         return await self._mapping_client.load_source(upstream_url)
 
-    def _normalize_targets(self, raw: Any) -> dict[str, dict[str, str | None] | None]:
+    def _normalize_targets(
+        self,
+        raw: object,
+    ) -> dict[str, dict[str, str | None] | None]:
         """Normalize a raw descriptor payload into target-range maps.
 
         A value of None for a target means the target is explicitly disabled.
@@ -138,6 +146,20 @@ class MappingOverridesService:
                 normalized_ranges[source_range] = dst_range
             cleaned[target_str] = normalized_ranges
         return cleaned
+
+    def _normalize_includes(self, raw: object) -> list[str]:
+        """Normalize the top-level include list from the raw mappings payload."""
+        if not isinstance(raw, list):
+            return []
+
+        includes: list[str] = []
+        for item in raw:
+            if item is None:
+                continue
+            value = str(item).strip()
+            if value:
+                includes.append(value)
+        return includes
 
     def _merge_targets(
         self,
@@ -302,6 +324,18 @@ class MappingOverridesService:
             ),
         }
 
+    async def get_mapping_config(self) -> dict[str, Any]:
+        """Return top-level mappings configuration editable from the web UI."""
+        async with self._lock:
+            raw, path, fmt = self._load_raw()
+
+        return {
+            "mappings_url": self._config.mappings_url or "",
+            "includes": self._normalize_includes(raw.get("$includes")),
+            "path": str(path),
+            "format": fmt,
+        }
+
     def _validate_ranges(
         self, ranges: list[dict[str, Any]] | None
     ) -> dict[str, str | None]:
@@ -395,6 +429,23 @@ class MappingOverridesService:
 
         await self._sync_database()
         return await self.get_mapping_detail(descriptor_str)
+
+    async def save_mapping_config(
+        self, *, includes: list[str] | None
+    ) -> dict[str, Any]:
+        """Persist top-level mappings configuration and trigger DB sync."""
+        normalized_includes = self._normalize_includes(includes or [])
+
+        async with self._lock:
+            raw, path, fmt = self._load_raw()
+            if normalized_includes:
+                raw["$includes"] = normalized_includes
+            else:
+                raw.pop("$includes", None)
+            self._write_raw(raw, path, fmt)
+
+        await self._sync_database()
+        return await self.get_mapping_config()
 
 
 @cache

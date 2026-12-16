@@ -1,8 +1,11 @@
 """History API endpoints."""
 
-from fastapi.param_functions import Query
-from fastapi.routing import APIRouter
-from pydantic import BaseModel
+from typing import Annotated
+
+import msgspec
+from litestar.handlers.http_handlers.decorators import delete, get, post
+from litestar.params import PathParameter, QueryParameter
+from litestar.router import Router
 
 from anibridge.app.web.services.history_service import (
     HistoryItem,
@@ -10,51 +13,64 @@ from anibridge.app.web.services.history_service import (
     get_history_service,
 )
 
-router = APIRouter()
+__all__ = ["router"]
 
 GetHistoryResponse = HistoryPage
 
 
-class OkResponse(BaseModel):
+class OkResponse(msgspec.Struct):
     """Response model for successful operations."""
 
-    ok: bool = True
+    ok: Annotated[
+        bool,
+        msgspec.Meta(
+            description="Whether the operation completed successfully.",
+            examples=[True],
+        ),
+    ] = True
 
 
-class UndoResponse(BaseModel):
+class UndoResponse(msgspec.Struct):
     """Response model for undo operation."""
 
-    item: HistoryItem
+    item: Annotated[
+        HistoryItem,
+        msgspec.Meta(
+            description="History item that was undone and re-recorded.",
+            examples=[
+                {
+                    "id": 42,
+                    "profile_name": "default",
+                    "outcome": "undone",
+                    "timestamp": "2026-01-01T00:00:00+00:00",
+                }
+            ],
+        ),
+    ]
 
 
-class RetryResponse(BaseModel):
+class RetryResponse(msgspec.Struct):
     """Response model for retry operation."""
 
-    ok: bool = True
+    ok: Annotated[
+        bool,
+        msgspec.Meta(
+            description="Whether the retry request was accepted.",
+            examples=[True],
+        ),
+    ] = True
 
 
-@router.get("/{profile}", response_model=GetHistoryResponse)
+@get(path="/{profile:str}")
 async def get_history(
-    profile: str,
-    limit: int = Query(25, ge=1, le=250),
-    before_id: int | None = Query(
-        None,
-        ge=1,
-        description="Return rows with id < before_id",
-    ),
-    after_id: int | None = Query(
-        None,
-        ge=1,
-        description="Return rows with id > after_id",
-    ),
-    include_stats: bool = Query(True, description="Include grouped outcome stats"),
-    outcome: str | None = Query(None, description="Filter by outcome"),
-    library_namespace: str | None = Query(
-        None, description="Filter by library provider namespace"
-    ),
-    list_namespace: str | None = Query(
-        None, description="Filter by list provider namespace"
-    ),
+    profile: Annotated[str, PathParameter()],
+    limit: Annotated[int, QueryParameter()] = 25,
+    before_id: Annotated[int | None, QueryParameter()] = None,
+    after_id: Annotated[int | None, QueryParameter()] = None,
+    include_stats: Annotated[bool, QueryParameter()] = True,
+    outcome: Annotated[str | None, QueryParameter()] = None,
+    library_namespace: Annotated[str | None, QueryParameter()] = None,
+    list_namespace: Annotated[str | None, QueryParameter()] = None,
 ) -> GetHistoryResponse:
     """Get paginated timeline for profile.
 
@@ -87,8 +103,11 @@ async def get_history(
     )
 
 
-@router.delete("/{profile}/{item_id}", response_model=OkResponse)
-async def delete_history(profile: str, item_id: int) -> OkResponse:
+@delete(path="/{profile:str}/{item_id:int}", status_code=200)
+async def delete_history(
+    profile: Annotated[str, PathParameter()],
+    item_id: Annotated[int, PathParameter()],
+) -> OkResponse:
     """Delete a history item.
 
     Args:
@@ -105,8 +124,11 @@ async def delete_history(profile: str, item_id: int) -> OkResponse:
     return OkResponse()
 
 
-@router.post("/{profile}/{item_id}/undo", response_model=UndoResponse)
-async def undo_history(profile: str, item_id: int) -> UndoResponse:
+@post(path="/{profile:str}/{item_id:int}/undo", status_code=200)
+async def undo_history(
+    profile: Annotated[str, PathParameter()],
+    item_id: Annotated[int, PathParameter()],
+) -> UndoResponse:
     """Undo a history item if possible.
 
     Args:
@@ -125,8 +147,11 @@ async def undo_history(profile: str, item_id: int) -> UndoResponse:
     return UndoResponse(item=item)
 
 
-@router.post("/{profile}/{item_id}/retry", response_model=RetryResponse)
-async def retry_history(profile: str, item_id: int) -> RetryResponse:
+@post(path="/{profile:str}/{item_id:int}/retry", status_code=200)
+async def retry_history(
+    profile: Annotated[str, PathParameter()],
+    item_id: Annotated[int, PathParameter()],
+) -> RetryResponse:
     """Retry a failed or missing history item.
 
     Args:
@@ -144,3 +169,9 @@ async def retry_history(profile: str, item_id: int) -> RetryResponse:
     """
     await get_history_service().retry_item(profile, item_id)
     return RetryResponse()
+
+
+router = Router(
+    path="/history",
+    route_handlers=[get_history, delete_history, undo_history, retry_history],
+)

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from litestar.connection.request import Request
 
 import anibridge.app.core.bridge as bridge_module
 from anibridge.app.config.settings import SyncRulesConfig
@@ -39,6 +40,11 @@ class FakeMedia:
 
     title: str
     media_kind: Any
+
+    @property
+    def key(self) -> str:
+        """Return a stable media identifier."""
+        return self.title
 
 
 class FakeLibraryProvider:
@@ -173,34 +179,17 @@ class FailingSyncClient(FakeSyncClient):
         await super().prefetch_entries(items)
 
 
+class ItemFailingSyncClient(FakeSyncClient):
+    """Sync client variant that fails while processing an item."""
+
+    async def process_media(self, item: FakeMedia) -> None:
+        raise RuntimeError(f"failed to process {item.title}")
+
+
 @pytest.fixture
 def in_memory_db(monkeypatch: pytest.MonkeyPatch, in_memory_db_factory):
     """Provide an in-memory database patched into the bridge module."""
     return in_memory_db_factory(monkeypatch, bridge_module)
-
-
-def _make_profile_config(**overrides: Any) -> SimpleNamespace:
-    defaults = {
-        "library_provider": "fake",
-        "list_provider": "fake",
-        "library_provider_config": {},
-        "list_provider_config": {},
-        "poll_interval": 60,
-        "sync_rules": SyncRulesConfig(),
-        "full_scan": False,
-        "empty_sync": False,
-        "destructive_sync": False,
-        "search_fallback_threshold": -1,
-        "batch_requests": False,
-        "backup_retention_days": -1,
-        "dry_run": False,
-    }
-    defaults.update(overrides)
-    return SimpleNamespace(**defaults)
-
-
-def _make_global_config(tmp_path: Path) -> SimpleNamespace:
-    return SimpleNamespace(data_path=tmp_path)
 
 
 def _make_bridge_client(
@@ -216,12 +205,28 @@ def _make_bridge_client(
     monkeypatch.setattr(bridge_module, "build_library_provider", lambda _: provider)
     monkeypatch.setattr(bridge_module, "build_list_provider", lambda _: list_provider)
 
-    profile_config = _make_profile_config(**profile_overrides)
+    profile_config_values = {
+        "library_provider": "fake",
+        "list_provider": "fake",
+        "library_provider_config": {},
+        "list_provider_config": {},
+        "poll_interval": 60,
+        "sync_rules": SyncRulesConfig(),
+        "full_scan": False,
+        "empty_sync": False,
+        "destructive_sync": False,
+        "search_fallback_threshold": -1,
+        "batch_requests": False,
+        "backup_retention_days": -1,
+        "dry_run": False,
+    }
+    profile_config_values.update(profile_overrides)
+    profile_config = SimpleNamespace(**profile_config_values)
     return BridgeClient(
         profile_name="default",
         profile_config=cast("bridge_module.AnibridgeProfileConfig", profile_config),
         global_config=cast(
-            "bridge_module.AnibridgeConfig", _make_global_config(tmp_path)
+            "bridge_module.AnibridgeConfig", SimpleNamespace(data_path=tmp_path)
         ),
         shared_animap_client=cast(
             Any, object() if shared_animap_client is None else shared_animap_client
@@ -351,9 +356,10 @@ async def test_parse_webhook_delegates(
         list_provider=list_provider,
     )
 
-    assert (
-        await client.parse_webhook(cast("bridge_module.Request", SimpleNamespace()))
-    ) == (False, None)
+    assert (await client.parse_webhook(cast(Request, SimpleNamespace()))) == (
+        False,
+        None,
+    )
 
 
 @pytest.mark.asyncio
@@ -779,9 +785,7 @@ async def test_parse_webhook_returns_false_when_provider_raises(
         list_provider=FakeListProvider(backup_payload=""),
     )
 
-    result = await client.parse_webhook(
-        cast("bridge_module.Request", SimpleNamespace())
-    )
+    result = await client.parse_webhook(cast(Request, SimpleNamespace()))
 
     assert result == (False, None)
 
@@ -853,6 +857,42 @@ async def test_sync_updates_last_synced_and_progress(
 
     assert client.last_synced is not None
     assert client.current_sync is None
+
+
+@pytest.mark.asyncio
+async def test_sync_preserves_last_synced_when_item_fails(
+    in_memory_db, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Caught item failures should leave the previous poll cursor unchanged."""
+    movie_section = FakeSection("Movies", bridge_module.MediaKind.MOVIE)
+    provider = FakeLibraryProvider(
+        sections=[movie_section],
+        items_by_section={
+            "Movies": [FakeMedia("Movie", bridge_module.MediaKind.MOVIE)]
+        },
+    )
+    list_provider = FakeListProvider(backup_payload="")
+    movie_sync = ItemFailingSyncClient()
+
+    monkeypatch.setattr(bridge_module, "MovieSyncClient", lambda **_: movie_sync)
+    monkeypatch.setattr(
+        bridge_module, "ShowSyncClient", lambda **_: ItemFailingSyncClient()
+    )
+
+    client = _make_bridge_client(
+        monkeypatch=monkeypatch,
+        tmp_path=tmp_path,
+        provider=provider,
+        list_provider=list_provider,
+    )
+    previous_cursor = datetime(2025, 1, 1, tzinfo=UTC)
+    client._set_last_synced(previous_cursor)
+
+    await client.sync(poll=True)
+
+    assert movie_sync.sync_stats.is_complete is False
+    assert client.last_synced == previous_cursor
+    assert client._get_last_synced() == previous_cursor
 
 
 @pytest.mark.asyncio

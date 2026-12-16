@@ -17,8 +17,9 @@
     import { Tabs } from "bits-ui";
 
     import type { LogEntry, LogFile } from "$lib/types/api";
-    import { apiFetch } from "$lib/utils/api";
+    import { apiFetch, buildWebSocketUrl } from "$lib/utils/api";
     import { toast } from "$lib/utils/notify";
+    import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
 
     let tab = $state<"live" | "history">("live");
     let level = $state("DEBUG");
@@ -27,7 +28,6 @@
     let autoScroll = $state(true);
     let logs: LogEntry[] = $state([]);
     let filtered: LogEntry[] = $state([]);
-    let ws: WebSocket | null = null;
     let isWsOpen = $state(false);
     let lastReceived: number | null = $state(null);
     let files: LogFile[] = $state([]);
@@ -40,6 +40,27 @@
     let liveScroller: HTMLDivElement | null = $state(null);
     let showFiles = $state(true);
     let isMobile = $state(false);
+
+    const logsConnection = createReconnectableWebSocket(
+        () => buildWebSocketUrl("/ws/logs"),
+        {
+            onOpen: () => {
+                isWsOpen = true;
+            },
+            onMessage: (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    logs.push(data);
+                    lastReceived = Date.now();
+                    applyFilter();
+                    if (autoScroll && tab === "live") scrollToBottom("live");
+                } catch {}
+            },
+            onClose: () => {
+                isWsOpen = false;
+            },
+        },
+    );
 
     const LEVEL_ORDER: Record<string, number> = {
         DEBUG: 10,
@@ -116,30 +137,6 @@
     function scrollToBottom(which: "live" | "history") {
         const el = which === "live" ? liveScroller : historyScroller;
         if (el) el.scrollTop = el.scrollHeight;
-    }
-
-    function openWs() {
-        try {
-            ws?.close();
-        } catch {}
-        const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        ws = new WebSocket(proto + "//" + location.host + "/ws/logs");
-        ws.onopen = () => {
-            isWsOpen = true;
-        };
-        ws.onmessage = (ev) => {
-            try {
-                const d = JSON.parse(ev.data);
-                logs.push(d);
-                lastReceived = Date.now();
-                applyFilter();
-                if (autoScroll && tab === "live") scrollToBottom("live");
-            } catch {}
-        };
-        ws.onclose = () => {
-            isWsOpen = false;
-            setTimeout(openWs, 2000);
-        };
     }
 
     async function refreshFiles() {
@@ -300,7 +297,7 @@
 
     onMount(() => {
         loadPrefs();
-        openWs();
+        logsConnection.connect();
         refreshFiles();
         const updateIsMobile = () => {
             isMobile = window.innerWidth < 640; // Tailwind sm breakpoint
@@ -310,7 +307,10 @@
         };
         updateIsMobile();
         window.addEventListener("resize", updateIsMobile);
-        return () => window.removeEventListener("resize", updateIsMobile);
+        return () => {
+            logsConnection.disconnect();
+            window.removeEventListener("resize", updateIsMobile);
+        };
     });
 
     $effect(() => {
@@ -467,7 +467,7 @@
                 </div>
                 <div
                     bind:this={liveScroller}
-                    class="scrollbar-thin flex-1 overflow-y-auto p-1 font-mono text-[11px] leading-normal"
+                    class="flex-1 scrollbar-thin overflow-y-auto p-1 font-mono text-[11px] leading-normal"
                     class:overflow-x-auto={!wrap}
                     class:overflow-x-hidden={wrap}
                     style="touch-action: auto;">
@@ -626,7 +626,7 @@
                     <div class="flex min-w-0 flex-1 flex-col">
                         <div
                             bind:this={historyScroller}
-                            class="scrollbar-thin min-w-0 flex-1 overflow-y-auto p-1 font-mono text-[11px] leading-normal"
+                            class="min-w-0 flex-1 scrollbar-thin overflow-y-auto p-1 font-mono text-[11px] leading-normal"
                             class:overflow-x-auto={!wrap}
                             class:overflow-x-hidden={wrap}
                             style="touch-action: auto;">

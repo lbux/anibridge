@@ -1,6 +1,6 @@
-FROM python:3.14-alpine AS python-builder
+FROM python:3.15.0-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2 AS python-builder
 
-COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b /uv /uvx /bin/
 
 ENV UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/venv \
@@ -17,9 +17,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock,ro \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml,ro \
     uv sync --frozen --no-dev && \
-    find /venv -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null; true
+    find /venv -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null
 
-FROM --platform=$BUILDPLATFORM node:25-alpine AS node-builder
+FROM --platform=$BUILDPLATFORM node:26.12.1-alpine@sha256:9bd229b644e391df00fb989efa732335aefc6170a05d8c163c5c8ca9870da401 AS node-builder
 
 WORKDIR /app
 
@@ -28,7 +28,7 @@ ENV CI=1 \
     PNPM_STORE_DIR=/pnpm/store
 ENV PATH="$PNPM_HOME:$PATH"
 
-RUN npm install -g pnpm
+RUN npm install -g pnpm@12.14.0
 
 RUN --mount=type=bind,source=frontend/pnpm-lock.yaml,target=/app/pnpm-lock.yaml,ro \
     --mount=type=bind,source=frontend/package.json,target=/app/package.json,ro \
@@ -39,7 +39,7 @@ COPY ./frontend /app
 
 RUN pnpm build
 
-FROM python:3.14-alpine
+FROM python:3.15.0-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2
 
 RUN apk add --no-cache shadow su-exec tzdata
 

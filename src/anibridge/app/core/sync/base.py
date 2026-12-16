@@ -12,13 +12,12 @@ from anibridge.list import ListEntry, ListProvider, ListStatus
 from anibridge.utils.mappings import AnibridgeDescriptorMapping
 from anibridge.utils.types import Comparable
 
-from anibridge.app import log
 from anibridge.app.config.database import db
 from anibridge.app.config.settings import SyncField, SyncRulesConfig
 from anibridge.app.core.animap import AnimapClient
 from anibridge.app.core.sync.cache import SyncCacheManager
 from anibridge.app.core.sync.history import SyncHistoryManager
-from anibridge.app.core.sync.rules import SyncRuleEngine
+from anibridge.app.core.sync.rules import SyncRuleEngine, build_rule_context
 from anibridge.app.core.sync.stats import (
     BatchUpdate,
     EntrySnapshot,
@@ -26,10 +25,13 @@ from anibridge.app.core.sync.stats import (
     SyncStats,
 )
 from anibridge.app.core.sync.targeting import SyncTarget, diff_snapshots
+from anibridge.app.logging import get_logger
 from anibridge.app.models.db.sync_history import SyncOutcome
 from anibridge.app.utils.terminal import ARROW
 
 __all__ = ["BaseSyncClient"]
+
+log = get_logger(__name__)
 
 
 class _FieldApplicationState(msgspec.Struct):
@@ -210,7 +212,6 @@ class BaseSyncClient[
         self.sync_stats.track_item(item_identifier, SyncOutcome.PENDING)
 
         targets = await self.resolve_targets(item)
-        found_match = bool(targets)
         for child_item, grandchild_items, target in targets:
             grandchildren = (
                 grandchild_items
@@ -255,7 +256,9 @@ class BaseSyncClient[
                 self.sync_stats.track_items(grandchild_ids, SyncOutcome.FAILED)
                 self.sync_stats.track_item(item_identifier, SyncOutcome.FAILED)
 
-        if not found_match:
+        if targets:
+            self.sync_stats.mark_unmatched_episodes(trackable)
+        else:
             remaining_trackable = self.sync_stats.filter_tracked_items(trackable)
             if not remaining_trackable:
                 log.debug(
@@ -391,7 +394,7 @@ class BaseSyncClient[
             field_name=SyncField.STATUS.value,
             current_values=current_values,
             computed_values=computed_values,
-            rule_context=self._build_rule_context(
+            rule_context=build_rule_context(
                 item=item,
                 child_item=child_item,
                 grandchild_items=grandchild_items,
@@ -685,7 +688,7 @@ class BaseSyncClient[
             if self._sync_rule_engine.is_disabled(sync_field.value):
                 continue
 
-            rule_context = self._build_rule_context(
+            rule_context = build_rule_context(
                 item=item,
                 child_item=child_item,
                 grandchild_items=grandchild_items,
@@ -741,85 +744,6 @@ class BaseSyncClient[
 
         return computed
 
-    @staticmethod
-    def _build_rule_context(
-        *,
-        item,
-        child_item,
-        grandchild_items,
-        list_media_key,
-        required_media_fields: frozenset[str],
-        mappings: Sequence[AnibridgeDescriptorMapping] | None = None,
-    ) -> dict[str, Any]:
-        """Build the shimmed `ctx` object exposed to sync rule expressions."""
-        return {
-            "list_media_key": list_media_key,
-            "item": BaseSyncClient._shim_rule_media(item, required_media_fields),
-            "child": BaseSyncClient._shim_rule_media(child_item, required_media_fields),
-            "grandchildren": [
-                BaseSyncClient._shim_rule_media(g, required_media_fields)
-                for g in grandchild_items
-            ],
-            "mappings": [
-                BaseSyncClient._shim_rule_mapping(m) for m in (mappings or ())
-            ],
-        }
-
-    @staticmethod
-    def _shim_rule_mapping(mapping: AnibridgeDescriptorMapping) -> dict[str, Any]:
-        """Build a stable rule-facing view of a descriptor mapping."""
-        return {
-            "source": mapping.source,
-            "target": mapping.target,
-            "mappings": [
-                {
-                    "source_range": {
-                        "start": m.source_range.start,
-                        "end": m.source_range.end,
-                        "length": m.source_range.length,
-                    },
-                    "target_ranges": [
-                        {
-                            "start": r.start,
-                            "end": r.end,
-                            "length": r.length,
-                        }
-                        for r in m.target_ranges
-                    ],
-                    "target_ratio": m.target_ratio,
-                    "source_weight": m.source_weight,
-                    "target_weight": m.target_weight,
-                }
-                for m in mapping.mappings
-            ],
-        }
-
-    @staticmethod
-    def _shim_rule_media(
-        media: Any, required_media_fields: frozenset[str]
-    ) -> dict[str, Any]:
-        """Build a stable rule-facing view of a library media object."""
-        payload = {
-            "key": getattr(media, "key", None),
-            "title": getattr(media, "title", None),
-            "media_kind": getattr(getattr(media, "media_kind", None), "value", None),
-        }
-
-        if "on_watching" in required_media_fields:
-            payload["on_watching"] = getattr(media, "on_watching", None)
-        if "on_watchlist" in required_media_fields:
-            payload["on_watchlist"] = getattr(media, "on_watchlist", None)
-        if "user_rating" in required_media_fields:
-            payload["user_rating"] = getattr(media, "user_rating", None)
-        if "view_count" in required_media_fields:
-            payload["view_count"] = getattr(media, "view_count", None)
-        if "index" in required_media_fields and hasattr(media, "index"):
-            payload["index"] = getattr(media, "index", None)
-        if "season_index" in required_media_fields and hasattr(media, "season_index"):
-            payload["season_index"] = getattr(media, "season_index", None)
-
-        return payload
-
     def _status_gate_reason(
         self, field: SyncField, final_status: ListStatus | None
     ) -> str | None:
@@ -839,6 +763,17 @@ class BaseSyncClient[
         """Render a diff string for a planned update."""
         after_fields = msgspec.structs.asdict(plan.after)
         return self._format_diff(diff_snapshots(plan.before, plan.after, after_fields))
+
+    def _track_batch_outcome(
+        self,
+        update: BatchUpdate[ParentMediaT, ChildMediaT],
+        outcome: SyncOutcome,
+    ) -> None:
+        """Reconcile queued optimistic outcomes with the provider batch result."""
+        self.sync_stats.track_items(
+            ItemIdentifier.from_items(update.grandchildren), outcome
+        )
+        self.sync_stats.track_item(ItemIdentifier.from_item(update.item), outcome)
 
     async def batch_sync(self) -> None:
         """Flush queued updates to the list provider.
@@ -888,18 +823,22 @@ class BaseSyncClient[
                 [u.entry for u in self._pending_updates]
             )
             updated_keys = {e.media().key for e in updated if e is not None}
+            failed_updates: list[BatchUpdate[ParentMediaT, ChildMediaT]] = []
             for update in self._pending_updates:
                 outcome = (
                     SyncOutcome.SYNCED
                     if update.after.media_key in updated_keys
                     else SyncOutcome.FAILED
                 )
+                self._track_batch_outcome(update, outcome)
                 if outcome == SyncOutcome.SYNCED:
                     self._cache.apply_planned_update(
                         source_entry=update.source_entry,
                         planned_entry=update.entry,
                         fields=self._sync_field_names,
                     )
+                else:
+                    failed_updates.append(update)
                 await self._history.create_sync_history(
                     item=update.item,
                     child_item=update.child,
@@ -912,6 +851,9 @@ class BaseSyncClient[
                     ephemeral=self.dry_run,
                 )
 
+            for update in failed_updates:
+                self._track_batch_outcome(update, SyncOutcome.FAILED)
+
             log.success(
                 "[%s] Batch sync completed for %s items with %s failures",
                 self.profile_name,
@@ -922,6 +864,7 @@ class BaseSyncClient[
             log.error("Batch sync failed: %s", exc)
             log.exception("Batch sync error details")
             for update in self._pending_updates:
+                self._track_batch_outcome(update, SyncOutcome.FAILED)
                 await self._history.create_sync_history(
                     item=update.item,
                     child_item=update.child,

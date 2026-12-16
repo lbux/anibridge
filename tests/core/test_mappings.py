@@ -1,5 +1,6 @@
 """Tests for the core mappings client (descriptor graph)."""
 
+import asyncio
 import json
 from compression import zstd
 from pathlib import Path
@@ -7,6 +8,8 @@ from typing import Any, cast
 
 import aiohttp
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
 import anibridge.app.core.mappings as mappings_module
 from anibridge.app.core.mappings import MappingsClient
@@ -14,6 +17,104 @@ from anibridge.app.core.mappings import MappingsClient
 
 def _make_client(tmp_path: Path) -> MappingsClient:
     return MappingsClient(data_path=tmp_path, upstream_url=None)
+
+
+def test_content_hash_is_independent_of_source_completion_order(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    first = b'{"anilist:1": {"tmdb:2": {"1": null}}}'
+    second = b'{"anilist:3": {"tmdb:4": {"1": null}}}'
+    client._decode_mappings(first, "first.json")
+    client._decode_mappings(second, "second.json")
+    expected = client.get_content_hash()
+
+    client.clear_cache()
+    client._decode_mappings(second, "second.json")
+    client._decode_mappings(first, "first.json")
+
+    assert client.get_content_hash() == expected
+
+
+def test_content_hash_tracks_source_content_and_resets(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    empty_hash = client.get_content_hash()
+    client._decode_mappings(b"{}", "source.json")
+    first_hash = client.get_content_hash()
+    client._decode_mappings(b'{"anilist:1": {}}', "source.json")
+
+    assert client.get_content_hash() != first_hash
+    assert first_hash != empty_hash
+
+    client.clear_cache()
+
+    assert client.get_content_hash() == empty_hash
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sources", [("a.json", "b.json"), ("b.json", "a.json")])
+async def test_provenance_is_independent_of_source_completion_order(
+    tmp_path: Path, sources: tuple[str, str]
+) -> None:
+    client = _make_client(tmp_path)
+    for source in sources:
+        await client._finalize_mappings(
+            source, {"anilist:1": {"tmdb:2": {"1": None}}}, set()
+        )
+
+    assert client.get_provenance() == {"anilist:1": ["a.json", "b.json"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redirect", [False, True])
+async def test_load_mappings_url_accepts_large_response_headers(
+    tmp_path: Path, redirect: bool
+) -> None:
+    expected = {"anilist:1": {"tmdb:2": {"1": None}}}
+    payload = zstd.compress(json.dumps(expected).encode())
+    headers = {"Content-Security-Policy": "a" * (16 * 1024)}
+
+    async def download(_request: web.Request) -> web.Response:
+        if redirect:
+            raise web.HTTPFound("/asset.json.zst", headers=headers)
+        return web.Response(body=payload, headers=headers)
+
+    async def asset(_request: web.Request) -> web.Response:
+        return web.Response(body=payload)
+
+    app = web.Application()
+    app.router.add_get("/mappings.json.zst", download)
+    app.router.add_get("/asset.json.zst", asset)
+
+    async with TestServer(app) as server, _make_client(tmp_path) as client:
+        result = await client._load_mappings_url(
+            str(server.make_url("/mappings.json.zst")), set()
+        )
+
+        assert result == expected
+        assert client.is_snapshot_complete()
+
+
+@pytest.mark.asyncio
+async def test_get_session_uses_bounded_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mapping requests should bound connect, read, and total wait time."""
+    captured: dict[str, Any] = {}
+
+    class FakeSession:
+        closed = False
+
+        def __init__(self, **kwargs: Any) -> None:
+            captured.update(kwargs)
+
+    monkeypatch.setattr(mappings_module.aiohttp, "ClientSession", FakeSession)
+    client = _make_client(tmp_path)
+
+    await client._get_session()
+
+    timeout = cast(aiohttp.ClientTimeout, captured["timeout"])
+    assert timeout.total == 60
+    assert timeout.connect == 10
+    assert timeout.sock_read == 30
 
 
 def test_deep_merge_merges_descriptor_targets(tmp_path: Path) -> None:
@@ -56,6 +157,45 @@ def test_resolve_path_handles_relative_paths_and_urls(tmp_path: Path) -> None:
 
     assert resolved_file == child_path.resolve().as_posix()
     assert resolved_url == "https://example.com/mappings/child.json"
+
+
+def test_resolve_path_does_not_use_working_directory_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "child.json").write_text("{}", encoding="utf-8")
+    parent = tmp_path / "nested/root.json"
+
+    client = _make_client(tmp_path)
+
+    assert client._resolve_path("child.json", str(parent)) == str(
+        tmp_path / "nested/child.json"
+    )
+    assert client._resolve_path(str(tmp_path / "missing.json"), str(parent)) == str(
+        tmp_path / "missing.json"
+    )
+
+
+@pytest.mark.parametrize("suffix", ["json.zst", "yaml", "yml.zst"])
+def test_decode_mappings_uses_url_path_for_format_detection(
+    tmp_path: Path, suffix: str
+) -> None:
+    expected = {"anilist:1": {"tmdb:2": {"1": None}}}
+    payload = (
+        json.dumps(expected).encode()
+        if suffix.startswith("json")
+        else b"anilist:1:\n  tmdb:2:\n    '1': null\n"
+    )
+    if suffix.endswith("zst"):
+        payload = zstd.compress(payload)
+    client = _make_client(tmp_path)
+
+    result = client._decode_mappings(
+        payload, f"https://example.com/mappings.{suffix}?token=example#download"
+    )
+
+    assert result == expected
+    assert client.is_snapshot_complete()
 
 
 @pytest.mark.asyncio
@@ -117,7 +257,7 @@ def test_decode_mappings_unknown_extension_defaults_to_json(tmp_path: Path) -> N
 
 @pytest.mark.asyncio
 async def test_finalize_mappings_with_invalid_includes(tmp_path: Path) -> None:
-    """Non-list includes should be ignored while provenance is tracked."""
+    """Malformed includes must not authorize replacing the mapping snapshot."""
     client = _make_client(tmp_path)
     mappings = {"$includes": "bad", "anilist:1": {"tmdb:2": {"1": None}}}
 
@@ -127,21 +267,82 @@ async def test_finalize_mappings_with_invalid_includes(tmp_path: Path) -> None:
 
     assert "anilist:1" in merged
     assert client.get_provenance() == {"anilist:1": ["source.json"]}
+    assert client.is_snapshot_complete() is False
 
 
 @pytest.mark.asyncio
-async def test_load_includes_skips_loaded_and_circular(tmp_path: Path) -> None:
-    """Includes already loaded or in the chain should be skipped."""
+@pytest.mark.parametrize("include", [None, 1, {}, "", "   "])
+async def test_finalize_mappings_rejects_invalid_include_entries(
+    tmp_path: Path, include: object
+) -> None:
     client = _make_client(tmp_path)
-    client._loaded_sources.add("included.json")
+
+    await client._finalize_mappings(
+        "source.json",
+        cast(mappings_module.AnimapDict, {"$includes": [include]}),
+        set(),
+    )
+
+    assert client.is_snapshot_complete() is False
+
+
+@pytest.mark.asyncio
+async def test_load_includes_skips_circular_sources(tmp_path: Path) -> None:
+    """Includes already in the current chain should be skipped."""
+    client = _make_client(tmp_path)
 
     result = await client._load_includes(
-        ["included.json", "circular.json"],
-        loaded_chain={"circular.json"},
-        parent="root.json",
+        ["circular.json"],
+        loaded_chain={str(tmp_path / "circular.json")},
+        parent=str(tmp_path / "root.json"),
     )
 
     assert result == {}
+    assert client.is_snapshot_complete()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delayed_source", ["a.json", "b.json"])
+async def test_shared_include_inheritance_is_independent_of_completion_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delayed_source: str
+) -> None:
+    sources = {
+        "root.json": {"$includes": ["a.json", "b.json"]},
+        "a.json": {
+            "$includes": ["shared.json"],
+            "anilist:1": {"tvdb:2": {"1": "7"}},
+        },
+        "b.json": {
+            "$includes": ["shared.json"],
+            "anilist:1": {"tmdb:2": {"1": "2"}},
+        },
+        "shared.json": {"anilist:1": {"tmdb:2": {"1": "1"}}},
+    }
+    for name, payload in sources.items():
+        (tmp_path / name).write_text(json.dumps(payload), encoding="utf-8")
+
+    client = _make_client(tmp_path)
+    sibling_finished = asyncio.Event()
+    original_load = client._load_mappings
+
+    async def ordered_load(src: str, loaded_chain: set[str] | None = None):
+        name = Path(src).name
+        if name == delayed_source:
+            await sibling_finished.wait()
+        result = await original_load(src, loaded_chain)
+        if name in {"a.json", "b.json"} and name != delayed_source:
+            sibling_finished.set()
+        return result
+
+    monkeypatch.setattr(client, "_load_mappings", ordered_load)
+
+    result = await client.load_source(str(tmp_path / "root.json"))
+
+    assert result["anilist:1"] == {
+        "tmdb:2": {"1": "1"},
+        "tvdb:2": {"1": "7"},
+    }
+    assert client.is_snapshot_complete()
 
 
 @pytest.mark.asyncio
@@ -207,17 +408,20 @@ async def test_load_mappings_file_missing(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error_type", [aiohttp.ClientError, TimeoutError])
 async def test_load_mappings_url_retries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error_type: type[Exception],
 ) -> None:
-    """URL load should retry on client errors and return empty on failure."""
+    """URL load should exhaust retryable failures and mark the snapshot incomplete."""
     client = _make_client(tmp_path)
     calls = {"count": 0}
 
     class FakeSession:
         def get(self, _url: str):
             calls["count"] += 1
-            raise aiohttp.ClientError("boom")
+            raise error_type("boom")
 
     async def _get_session():
         return FakeSession()
@@ -232,6 +436,7 @@ async def test_load_mappings_url_retries(
 
     assert result == {}
     assert calls["count"] == 3
+    assert client.is_snapshot_complete() is False
 
 
 def test_decode_mappings_handles_yaml(tmp_path: Path) -> None:
@@ -251,6 +456,54 @@ def test_decode_mappings_invalid_json_returns_empty(tmp_path: Path) -> None:
     result = client._decode_mappings(b"{", "mappings.json")
 
     assert result == {}
+    assert client.is_snapshot_complete() is False
+
+
+def test_decode_mappings_empty_object_is_complete(tmp_path: Path) -> None:
+    """A valid empty object should remain an authoritative snapshot."""
+    client = _make_client(tmp_path)
+
+    result = client._decode_mappings(b"{}", "mappings.json")
+
+    assert result == {}
+    assert client.is_snapshot_complete() is True
+
+
+@pytest.mark.parametrize(
+    "payload", [b"", b" \n", b"# empty document\n", b"---\n# empty document\n...\n"]
+)
+@pytest.mark.parametrize("suffix", ["yaml", "yml", "yaml.zst"])
+def test_decode_mappings_accepts_empty_yaml_documents(
+    tmp_path: Path, payload: bytes, suffix: str
+) -> None:
+    client = _make_client(tmp_path)
+    if suffix.endswith("zst"):
+        payload = zstd.compress(payload)
+
+    assert client._decode_mappings(payload, f"mappings.{suffix}") == {}
+    assert client.is_snapshot_complete()
+
+
+@pytest.mark.parametrize(
+    ("payload", "source"),
+    [
+        (b"null", "mappings.json"),
+        (b"null", "mappings.yaml"),
+        (b"", "mappings.json"),
+        (b"~", "mappings.yaml"),
+        (b"!!null", "mappings.yaml"),
+        (b'!!null ""', "mappings.yaml"),
+        (b"1: {}", "mappings.yaml"),
+        (b"[]", "mappings.json"),
+    ],
+)
+def test_decode_mappings_rejects_non_mapping_documents(
+    tmp_path: Path, payload: bytes, source: str
+) -> None:
+    client = _make_client(tmp_path)
+
+    assert client._decode_mappings(payload, source) == {}
+    assert client.is_snapshot_complete() is False
 
 
 def test_decode_mappings_zstd_payload(tmp_path: Path) -> None:
@@ -277,6 +530,7 @@ async def test_load_includes_handles_exceptions(tmp_path: Path) -> None:
     result = await client._load_includes(["bad.json"], set(), "root.json")
 
     assert result == {}
+    assert client.is_snapshot_complete() is False
 
 
 @pytest.mark.asyncio

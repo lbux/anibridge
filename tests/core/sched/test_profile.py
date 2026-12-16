@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Callable, Sequence
 from typing import cast
 
@@ -229,6 +230,102 @@ async def test_sync_runs_immediately_without_worker(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("dead_worker", [False, True])
+async def test_sync_fallback_serializes_overlapping_requests(
+    profile_scheduler: ProfileScheduler,
+    monkeypatch: pytest.MonkeyPatch,
+    dead_worker: bool,
+) -> None:
+    if dead_worker:
+        profile_scheduler._running = True
+        profile_scheduler._worker_task = asyncio.create_task(asyncio.sleep(0))
+        await profile_scheduler._worker_task
+
+    active = 0
+    max_active = 0
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def sync(*, poll: bool, library_keys: Sequence[str] | None) -> None:
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            first_started.set()
+            await release_first.wait()
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(profile_scheduler.bridge_client, "sync", sync)
+    first = asyncio.create_task(profile_scheduler.sync(source="webhook:scrobble"))
+    await first_started.wait()
+    second = asyncio.create_task(profile_scheduler.sync(source="webhook:stop"))
+    try:
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    finally:
+        release_first.set()
+        await asyncio.gather(first, second)
+
+    assert max_active == 1
+
+
+@pytest.mark.asyncio
+async def test_stop_joins_idle_worker_wait_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+    profile_scheduler: ProfileScheduler,
+) -> None:
+    waiting = asyncio.Event()
+    wait_tasks: set[asyncio.Task] = set()
+    original_wait = asyncio.wait
+
+    async def tracked_wait(tasks, **kwargs):
+        wait_tasks.update(tasks)
+        waiting.set()
+        return await original_wait(tasks, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", tracked_wait)
+    await profile_scheduler.start()
+    await waiting.wait()
+
+    try:
+        await profile_scheduler.stop(set_stop_event=False)
+
+        assert len(wait_tasks) == 2
+        assert all(task.done() for task in wait_tasks)
+    finally:
+        for task in wait_tasks:
+            task.cancel()
+        await asyncio.gather(*wait_tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_worker_cancellation_cancels_dequeued_request(
+    monkeypatch: pytest.MonkeyPatch,
+    profile_scheduler: ProfileScheduler,
+) -> None:
+    original_wait = asyncio.wait
+
+    async def cancel_after_dequeue(tasks, **kwargs):
+        result = await original_wait(tasks, **kwargs)
+        worker = asyncio.current_task()
+        assert worker is not None
+        worker.cancel()
+        return result
+
+    monkeypatch.setattr(asyncio, "wait", cancel_after_dequeue)
+    future = await profile_scheduler._enqueue_sync()
+    profile_scheduler._running = True
+    worker = asyncio.create_task(profile_scheduler._sync_worker())
+
+    with pytest.raises(asyncio.CancelledError):
+        await worker
+
+    assert future.cancelled()
+    assert _get_bridge(profile_scheduler).calls == []
+
+
+@pytest.mark.asyncio
 async def test_start_and_stop_manage_worker_and_loops(
     monkeypatch: pytest.MonkeyPatch,
     profile_scheduler_factory,
@@ -361,13 +458,20 @@ async def test_on_worker_exit_logs_unexpected_exception(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Worker exit callback should log errors for unexpected task failures."""
-    task = asyncio.get_running_loop().create_future()
-    task.set_exception(RuntimeError("oops"))
+    caplog.set_level(logging.ERROR, logger="anibridge")
+    logger = logging.getLogger("anibridge")
+    logger.addHandler(caplog.handler)
 
-    # Consume the exception to prevent "Future exception was never retrieved".
-    with contextlib.suppress(RuntimeError):
-        task.result()
+    try:
+        task = asyncio.get_running_loop().create_future()
+        task.set_exception(RuntimeError("oops"))
 
-    profile_scheduler._on_worker_exit(task)  # ty:ignore[invalid-argument-type]
+        # Consume the exception to prevent "Future exception was never retrieved".
+        with contextlib.suppress(RuntimeError):
+            task.result()
+
+        profile_scheduler._on_worker_exit(task)  # ty:ignore[invalid-argument-type]
+    finally:
+        logger.removeHandler(caplog.handler)
 
     assert any("Sync worker exited unexpectedly" in r.message for r in caplog.records)

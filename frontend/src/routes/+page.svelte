@@ -15,31 +15,51 @@
     import { goto } from "$app/navigation";
     import { resolve } from "$app/paths";
     import type { ProfileStatus, StatusResponse } from "$lib/types/api";
-    import { apiFetch, apiJson } from "$lib/utils/api";
+    import { apiFetch, apiJson, buildWebSocketUrl } from "$lib/utils/api";
     import { toast } from "$lib/utils/notify";
+    import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
 
     let profiles: StatusResponse["profiles"] = $state({});
     let isLoading = $state(true);
+    let statusError: string | null = $state(null);
     let lastRefreshed: number | null = $state(null);
-    let ws: WebSocket | null = $state(null);
     let reinitializingProfiles: Record<string, boolean> = $state({});
+
+    const statusConnection = createReconnectableWebSocket(
+        () => buildWebSocketUrl("/ws/status"),
+        {
+            onMessage: (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.profiles) {
+                        profiles = data.profiles;
+                        isLoading = false;
+                        statusError = null;
+                        lastRefreshed = Date.now();
+                    }
+                } catch {}
+            },
+        },
+    );
 
     function profileEntries() {
         return Object.entries(profiles).sort((a, b) => a[0].localeCompare(b[0]));
     }
 
-    function isProfileRunning(p?: ProfileStatus): boolean {
+    function isProfileRunning(p: ProfileStatus | undefined = undefined): boolean {
         return p?.status?.current_sync?.state === "running";
     }
 
-    function getProfileInitError(p?: ProfileStatus): string | null {
+    function getProfileInitError(
+        p: ProfileStatus | undefined = undefined,
+    ): string | null {
         const msg = p?.status?.initialization_error;
         if (!msg) return null;
         const trimmed = msg.trim();
         return trimmed.length > 0 ? trimmed : null;
     }
 
-    function isProfileDisabled(p?: ProfileStatus): boolean {
+    function isProfileDisabled(p: ProfileStatus | undefined = undefined): boolean {
         return getProfileInitError(p) !== null;
     }
 
@@ -61,7 +81,7 @@
         return false;
     }
 
-    function formatTimeAgo(ts?: string) {
+    function formatTimeAgo(ts: string | undefined = undefined) {
         if (!ts) return "—";
         const d = new Date(ts);
         const diff = Date.now() - d.getTime();
@@ -80,33 +100,14 @@
             const d = await apiJson<StatusResponse>("/api/status");
             profiles = d.profiles;
             isLoading = false;
+            statusError = null;
             lastRefreshed = Date.now();
         } catch (e) {
             console.error("Failed to load status", e);
+            isLoading = false;
+            statusError = e instanceof Error ? e.message : "Failed to load status";
             toast("Failed to load status", "error");
         }
-    }
-
-    function openWs() {
-        try {
-            ws?.close();
-        } catch {}
-        const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        const url = `${proto}//${location.host}/ws/status`;
-        ws = new WebSocket(url);
-        ws.onmessage = (ev) => {
-            try {
-                const data = JSON.parse(ev.data);
-                if (data.profiles) {
-                    profiles = data.profiles;
-                    isLoading = false;
-                    lastRefreshed = Date.now();
-                }
-            } catch {}
-        };
-        ws.onclose = () => {
-            setTimeout(openWs, 2000);
-        };
     }
 
     async function syncAll(poll: boolean) {
@@ -188,7 +189,8 @@
 
     onMount(() => {
         refresh();
-        openWs();
+        statusConnection.connect();
+        return () => statusConnection.disconnect();
     });
 </script>
 
@@ -253,7 +255,13 @@
                 </div>
             {/each}
         {/if}
-        {#if !isLoading && Object.keys(profiles).length === 0}
+        {#if statusError && Object.keys(profiles).length === 0}
+            <div
+                in:fade={{ duration: 150 }}
+                class="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                Failed to load profiles: {statusError}
+            </div>
+        {:else if !isLoading && Object.keys(profiles).length === 0}
             <a
                 href={resolve("/settings")}
                 in:fade={{ duration: 150 }}
@@ -292,7 +300,7 @@
                             {#if p.status?.last_synced}
                                 <span
                                     title={new Date(
-                                        p.status.last_synced + "Z",
+                                        p.status.last_synced,
                                     ).toLocaleString()}
                                     >Last sync · {formatTimeAgo(
                                         p.status.last_synced,
