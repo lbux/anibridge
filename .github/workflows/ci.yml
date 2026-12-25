@@ -98,7 +98,12 @@ jobs:
     publish:
         name: Build and Publish Docker Image
         needs: [lint, tests]
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/experimental' || startsWith(github.ref, 'refs/tags/v'))
+        if: >-
+            github.event_name == 'push' &&
+            (github.ref == 'refs/heads/main' ||
+            github.ref == 'refs/heads/develop' ||
+            github.ref == 'refs/heads/experimental' ||
+            startsWith(github.ref, 'refs/tags/v'))
         runs-on: ubuntu-26.04
 
         permissions:
@@ -157,10 +162,8 @@ jobs:
                       # alpha, beta
                       type=raw,value=alpha,enable=${{ env.IS_ALPHA }}
                       type=raw,value=beta,enable=${{ env.IS_BETA }}
-                      # develop, experimental
+                      # main, develop, experimental
                       type=ref,event=branch
-                      # Keep the existing deployment tag on develop builds.
-                      type=raw,value=main,enable=${{ github.ref == 'refs/heads/develop' }}
                       # latest
                       type=raw,value=latest,enable=${{ env.IS_STABLE }}
 
