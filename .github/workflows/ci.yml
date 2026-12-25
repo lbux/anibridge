@@ -5,24 +5,73 @@ on:
     push:
         branches: [main, develop, experimental]
         tags: ["v*"]
+    schedule:
+        - cron: "17 3 * * *"
+          timezone: "America/Los_Angeles"
     workflow_dispatch:
         inputs:
             ref:
                 description: Git ref (branch/tag/SHA) to test/build
                 required: true
+                default: develop
+            publish_develop:
+                description: Publish the current develop commit if it has changed
+                type: boolean
+                default: false
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.publish_develop) && 'nightly' || 'checks' }}
     cancel-in-progress: true
 
 env:
     REGISTRY: ghcr.io
     IMAGE_NAME: ${{ github.repository }}
     UV_VERSION: "0.13.4"
+    BUILD_REF: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish_develop && inputs.ref || github.sha }}
 
 jobs:
+    nightly_check:
+        name: Check for new develop commits
+        if: github.event_name == 'schedule' || inputs.publish_develop
+        runs-on: ubuntu-26.04
+        timeout-minutes: 5
+        permissions: {}
+        outputs:
+            publish: ${{ steps.registry.outputs.publish }}
+        steps:
+            - name: Compare the branch with the published image
+              id: registry
+              shell: bash
+              run: |
+                  if [[ "$GITHUB_REF" != refs/heads/develop ]]; then
+                      echo "::error::Nightly publishing must run on the develop branch."
+                      exit 1
+                  fi
+
+                  image="$REGISTRY/${IMAGE_NAME,,}:develop"
+                  errors="$RUNNER_TEMP/registry-error"
+                  if ! metadata=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' 2>"$errors"); then
+                      if ! grep -Eq 'manifest unknown|: not found$' "$errors"; then
+                          cat "$errors" >&2
+                          exit 1
+                      fi
+                      metadata='{}'
+                  fi
+
+                  publish=$(jq -r --arg revision "$GITHUB_SHA" '
+                      . as $image
+                      | any(["linux/amd64", "linux/arm64"][];
+                            $image[.].config.Labels["org.opencontainers.image.revision"] != $revision)
+                  ' <<<"$metadata")
+                  echo "publish=$publish" >> "$GITHUB_OUTPUT"
+                  if [[ "$publish" == false ]]; then
+                      echo "$image already contains $GITHUB_SHA for both architectures."
+                  fi
+
     lint:
         name: Lint
+        needs: nightly_check
+        if: ${{ !cancelled() && (needs.nightly_check.result == 'skipped' || needs.nightly_check.outputs.publish == 'true') }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
 
@@ -33,7 +82,7 @@ jobs:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || github.ref }}
+                  ref: ${{ env.BUILD_REF }}
 
             - name: Install uv
               uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -60,6 +109,8 @@ jobs:
 
     tests:
         name: Tests
+        needs: nightly_check
+        if: ${{ !cancelled() && (needs.nightly_check.result == 'skipped' || needs.nightly_check.outputs.publish == 'true') }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
 
@@ -70,7 +121,7 @@ jobs:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || github.ref }}
+                  ref: ${{ env.BUILD_REF }}
 
             - name: Install uv
               uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -99,11 +150,12 @@ jobs:
         name: Build and Publish Docker Image
         needs: [lint, tests]
         if: >-
-            github.event_name == 'push' &&
-            (github.ref == 'refs/heads/main' ||
-            github.ref == 'refs/heads/develop' ||
-            github.ref == 'refs/heads/experimental' ||
-            startsWith(github.ref, 'refs/tags/v'))
+            (github.event_name == 'push' &&
+             (github.ref == 'refs/heads/main' ||
+              github.ref == 'refs/heads/experimental' ||
+              startsWith(github.ref, 'refs/tags/v'))) ||
+            (github.ref == 'refs/heads/develop' &&
+             (github.event_name == 'schedule' || inputs.publish_develop))
         runs-on: ubuntu-26.04
 
         permissions:
@@ -114,6 +166,8 @@ jobs:
         steps:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: ${{ env.BUILD_REF }}
 
             - name: Set version variables
               run: |
@@ -158,8 +212,10 @@ jobs:
                       # alpha, beta
                       type=raw,value=alpha,enable=${{ env.IS_ALPHA }}
                       type=raw,value=beta,enable=${{ env.IS_BETA }}
-                      # main, develop, experimental
-                      type=ref,event=branch
+                      # main, experimental
+                      type=ref,event=branch,enable=${{ github.event_name == 'push' }}
+                      # Develop updates on the schedule or an explicit publish.
+                      type=raw,value=develop,enable=${{ github.event_name == 'schedule' || inputs.publish_develop }}
                       # latest
                       type=raw,value=latest,enable=${{ env.IS_STABLE }}
 
