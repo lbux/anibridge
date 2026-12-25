@@ -1,8 +1,7 @@
+import { apiFetch, ApiHttpError, apiJson } from "#lib/utils/api.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { apiFetch, ApiHttpError, apiJson } from "$lib/utils/api";
-
-vi.mock("$lib/utils/notify", () => ({ toast: vi.fn() }));
+vi.mock("#lib/utils/notify.ts", () => ({ toast: vi.fn() }));
 
 function stubResponse(response: Response): void {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));

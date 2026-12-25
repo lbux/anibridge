@@ -1,9 +1,8 @@
 <script lang="ts">
     import { Lock, Plus, RefreshCcw, Save, Trash2 } from "@lucide/svelte";
-
-    import type { MappingConfig, MappingConfigPayload } from "$lib/types/api";
-    import Modal from "$lib/ui/modal.svelte";
-    import { apiFetch } from "$lib/utils/api";
+    import type { MappingConfig, MappingConfigPayload } from "#lib/types/api.ts";
+    import Modal from "#lib/ui/modal.svelte";
+    import { apiFetch } from "#lib/utils/api.ts";
 
     interface Props {
         open: boolean;

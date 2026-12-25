@@ -1,14 +1,41 @@
+import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { SvelteKitPWA } from "@vite-pwa/sveltekit";
 import { defineConfig } from "vite";
-import { compression } from "vite-plugin-compression2";
+import { generateSW } from "workbox-build";
+
+const staticAdapter = adapter({ fallback: "index.html", strict: false });
+const maximumFileSizeToCacheInBytes = 8_000_000;
 
 export default defineConfig({
     build: { target: "es2022", cssMinify: "lightningcss" },
     plugins: [
         tailwindcss(),
-        sveltekit(),
+        sveltekit({
+            adapter: {
+                ...staticAdapter,
+                async adapt(builder) {
+                    await staticAdapter.adapt(builder);
+                    const { warnings } = await generateSW({
+                        globDirectory: "build",
+                        globPatterns: [
+                            "**/*.{css,html,ico,js,json,png,svg,woff,woff2}",
+                        ],
+                        swDest: "build/sw.js",
+                        maximumFileSizeToCacheInBytes,
+                        navigateFallback: "index.html",
+                        clientsClaim: true,
+                        skipWaiting: true,
+                    });
+                    for (const warning of warnings) builder.log.warn(warning);
+                    await builder.compress("build");
+                },
+            },
+            paths: { relative: true },
+            preprocess: vitePreprocess(),
+        }),
         SvelteKitPWA({
             registerType: "autoUpdate",
             includeAssets: [
@@ -19,7 +46,7 @@ export default defineConfig({
                 "pwa-maskable-192x192.png",
                 "pwa-maskable-512x512.png",
             ],
-            workbox: { maximumFileSizeToCacheInBytes: 8_000_000 },
+            workbox: { maximumFileSizeToCacheInBytes },
             manifest: {
                 name: "AniBridge",
                 short_name: "AniBridge",
@@ -58,7 +85,6 @@ export default defineConfig({
                     "The smart way to keep your anime lists perfectly synchronized.",
             },
         }),
-        compression({ algorithms: ["gzip", "brotli"] }),
     ],
     server: {
         proxy: {

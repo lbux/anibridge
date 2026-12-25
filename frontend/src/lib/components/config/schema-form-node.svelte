@@ -1,7 +1,7 @@
 <script lang="ts">
     import { CirclePlus, Info, Trash2 } from "@lucide/svelte";
+    import Tooltip from "#lib/ui/tooltip.svelte";
 
-    import Tooltip from "$lib/ui/tooltip.svelte";
     import {
         asRecord,
         deepClone,

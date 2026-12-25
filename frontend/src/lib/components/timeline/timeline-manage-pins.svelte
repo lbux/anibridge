@@ -1,11 +1,11 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
 
-    import PinFieldsEditor from "$lib/components/timeline/pin-fields-editor.svelte";
-    import type { HistoryItem, PinFieldOption, PinResponse } from "$lib/types/api";
-    import { apiFetch } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
-    import { loadPinOptions } from "$lib/utils/pin-options";
+    import PinFieldsEditor from "#lib/components/timeline/pin-fields-editor.svelte";
+    import type { HistoryItem, PinFieldOption, PinResponse } from "#lib/types/api.ts";
+    import { apiFetch } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { loadPinOptions } from "#lib/utils/pin-options.ts";
 
     interface Props {
         profile: string;

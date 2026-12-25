@@ -9,15 +9,15 @@
         Users,
         Wrench,
     } from "@lucide/svelte";
+    import type { ProfileStatus, StatusResponse } from "#lib/types/api.ts";
+    import { apiFetch, apiJson, buildWebSocketUrl } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { createReconnectableWebSocket } from "#lib/utils/reconnectable-websocket.ts";
     import { Meter } from "bits-ui";
     import { fade } from "svelte/transition";
 
     import { goto } from "$app/navigation";
     import { resolve } from "$app/paths";
-    import type { ProfileStatus, StatusResponse } from "$lib/types/api";
-    import { apiFetch, apiJson, buildWebSocketUrl } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
-    import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
 
     let profiles: StatusResponse["profiles"] = $state({});
     let isLoading = $state(true);
@@ -172,7 +172,7 @@
     }
 
     function goTimeline(name: string) {
-        goto(resolve(`/timeline/${name}`));
+        goto(resolve("/timeline/[profile]", { profile: name }));
     }
 
     function progressPercent(p: ProfileStatus): number | null {
@@ -341,7 +341,7 @@
                             </span>
                         {:else}
                             <a
-                                href={resolve(`/timeline/${name}`)}
+                                href={resolve("/timeline/[profile]", { profile: name })}
                                 class="inline-flex items-center gap-1 rounded-md border border-indigo-600/60 bg-indigo-600/30 px-2 py-1 text-[11px] font-medium text-indigo-200 shadow-sm hover:bg-indigo-600/40">
                                 <span>Timeline</span>
                                 <ChevronRight class="inline h-3 w-3" />

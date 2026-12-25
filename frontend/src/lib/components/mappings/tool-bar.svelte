@@ -1,8 +1,7 @@
 <script lang="ts">
     import { Check, FolderTree, Plus } from "@lucide/svelte";
+    import BooruSearch from "#lib/components/mappings/booru-search.svelte";
     import { twMerge } from "tailwind-merge";
-
-    import BooruSearch from "$lib/components/mappings/booru-search.svelte";
 
     interface Props {
         class?: string;

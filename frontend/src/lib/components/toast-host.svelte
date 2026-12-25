@@ -2,8 +2,7 @@
     import { onDestroy } from "svelte";
 
     import { X } from "@lucide/svelte";
-
-    import { dismiss, toasts, type Toast } from "$lib/utils/notify";
+    import { dismiss, toasts, type Toast } from "#lib/utils/notify.ts";
 
     let list: Toast[] = $state([]);
     const unsub = toasts.subscribe((v) => (list = v));

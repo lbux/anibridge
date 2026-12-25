@@ -12,15 +12,15 @@
         SquarePlus,
         Trash2,
     } from "@lucide/svelte";
+    import TimelineDiffViewer from "#lib/components/timeline/timeline-diff-viewer.svelte";
+    import TimelineManagePins from "#lib/components/timeline/timeline-manage-pins.svelte";
+    import type { ItemDiffUi, OutcomeMeta } from "#lib/components/timeline/types.ts";
+    import type { HistoryItem } from "#lib/types/api.ts";
+    import { titleCase } from "#lib/utils/text.ts";
     import { SvelteURLSearchParams } from "svelte/reactivity";
     import { fade } from "svelte/transition";
 
     import { resolve } from "$app/paths";
-    import TimelineDiffViewer from "$lib/components/timeline/timeline-diff-viewer.svelte";
-    import TimelineManagePins from "$lib/components/timeline/timeline-manage-pins.svelte";
-    import type { ItemDiffUi, OutcomeMeta } from "$lib/components/timeline/types";
-    import type { HistoryItem } from "$lib/types/api";
-    import { titleCase } from "$lib/utils/text";
 
     export interface PinsPanelContext {
         item: HistoryItem;

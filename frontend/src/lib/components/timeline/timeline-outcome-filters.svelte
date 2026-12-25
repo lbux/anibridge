@@ -1,7 +1,6 @@
 <script lang="ts">
     import { Funnel, X } from "@lucide/svelte";
-
-    import type { OutcomeMeta } from "$lib/components/timeline/types";
+    import type { OutcomeMeta } from "#lib/components/timeline/types.ts";
 
     interface Props {
         meta: Record<string, OutcomeMeta>;

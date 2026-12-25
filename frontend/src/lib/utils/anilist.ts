@@ -1,6 +1,5 @@
+import type { MediaTitle } from "#lib/types/anilist.ts";
 import { writable } from "svelte/store";
-
-import type { MediaTitle } from "$lib/types/anilist";
 
 export type TitleLanguage = "romaji" | "english" | "native" | "userPreferred";
 

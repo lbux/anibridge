@@ -2,26 +2,26 @@
     import { onMount } from "svelte";
 
     import { Check, Eye, List, RefreshCcw } from "@lucide/svelte";
-    import { Checkbox, Popover } from "bits-ui";
-    import { SvelteSet, SvelteURLSearchParams } from "svelte/reactivity";
-
-    import { browser } from "$app/environment";
-    import { goto } from "$app/navigation";
-    import { resolve } from "$app/paths";
-    import { clearCapabilitiesCache } from "$lib/components/mappings/capabilities-cache";
+    import { clearCapabilitiesCache } from "#lib/components/mappings/capabilities-cache.ts";
     import {
         COLUMNS_STORAGE_KEY,
         STATIC_COLUMNS,
         type ColumnConfig,
-    } from "$lib/components/mappings/columns";
-    import EditModal from "$lib/components/mappings/edit-modal.svelte";
-    import IncludesModal from "$lib/components/mappings/includes-modal.svelte";
-    import MappingsTable from "$lib/components/mappings/mappings-table.svelte";
-    import SearchBar from "$lib/components/mappings/tool-bar.svelte";
-    import Pagination from "$lib/components/pagination.svelte";
-    import type { Mapping } from "$lib/types/api";
-    import { apiFetch, isAbortError } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
+    } from "#lib/components/mappings/columns.ts";
+    import EditModal from "#lib/components/mappings/edit-modal.svelte";
+    import IncludesModal from "#lib/components/mappings/includes-modal.svelte";
+    import MappingsTable from "#lib/components/mappings/mappings-table.svelte";
+    import SearchBar from "#lib/components/mappings/tool-bar.svelte";
+    import Pagination from "#lib/components/pagination.svelte";
+    import type { Mapping } from "#lib/types/api.ts";
+    import { apiFetch, isAbortError } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { Checkbox, Popover } from "bits-ui";
+    import { SvelteSet, SvelteURLSearchParams } from "svelte/reactivity";
+
+    import { browser } from "$app/env";
+    import { goto } from "$app/navigation";
+    import { resolve } from "$app/paths";
 
     let items: Mapping[] = $state([]);
     let total = $state(0);
@@ -56,7 +56,7 @@
         if (search) target += `?${search}`;
         const current = window.location.pathname + window.location.search;
         if (current === target) return;
-        goto(target, { replaceState, keepFocus: true, noScroll: true });
+        goto(target, { replace: replaceState, reset: false });
     }
 
     async function load(trigger: Event | { type: string } | undefined = undefined) {
