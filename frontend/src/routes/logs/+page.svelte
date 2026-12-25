@@ -14,12 +14,11 @@
         Trash2,
         X,
     } from "@lucide/svelte";
+    import type { LogEntry, LogFile } from "#lib/types/api.ts";
+    import { apiFetch, buildWebSocketUrl } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { createReconnectableWebSocket } from "#lib/utils/reconnectable-websocket.ts";
     import { Tabs } from "bits-ui";
-
-    import type { LogEntry, LogFile } from "$lib/types/api";
-    import { apiFetch, buildWebSocketUrl } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
-    import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
 
     let tab = $state<"live" | "history">("live");
     let level = $state("DEBUG");

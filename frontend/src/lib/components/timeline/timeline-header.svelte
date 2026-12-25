@@ -6,9 +6,8 @@
         RotateCw,
         Wrench,
     } from "@lucide/svelte";
+    import type { CurrentSync } from "#lib/types/api.ts";
     import { Meter } from "bits-ui";
-
-    import type { CurrentSync } from "$lib/types/api";
 
     interface Props {
         profile: string;

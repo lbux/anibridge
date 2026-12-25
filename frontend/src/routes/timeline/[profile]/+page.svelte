@@ -13,22 +13,21 @@
         SearchX,
         Trash2,
     } from "@lucide/svelte";
-    import { SvelteSet, SvelteURLSearchParams } from "svelte/reactivity";
-
-    import TimelineGlobalPinsManager from "$lib/components/timeline/timeline-global-pins-manager.svelte";
-    import TimelineHeader from "$lib/components/timeline/timeline-header.svelte";
-    import TimelineItem from "$lib/components/timeline/timeline-item.svelte";
-    import TimelineOutcomeFilters from "$lib/components/timeline/timeline-outcome-filters.svelte";
-    import type { ItemDiffUi } from "$lib/components/timeline/types";
+    import TimelineGlobalPinsManager from "#lib/components/timeline/timeline-global-pins-manager.svelte";
+    import TimelineHeader from "#lib/components/timeline/timeline-header.svelte";
+    import TimelineItem from "#lib/components/timeline/timeline-item.svelte";
+    import TimelineOutcomeFilters from "#lib/components/timeline/timeline-outcome-filters.svelte";
+    import type { ItemDiffUi } from "#lib/components/timeline/types.ts";
     import type {
         CurrentSync,
         GetHistoryResponse,
         HistoryItem,
         StatusResponse,
-    } from "$lib/types/api";
-    import { apiFetch, apiJson, buildWebSocketUrl } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
-    import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
+    } from "#lib/types/api.ts";
+    import { apiFetch, apiJson, buildWebSocketUrl } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { createReconnectableWebSocket } from "#lib/utils/reconnectable-websocket.ts";
+    import { SvelteSet, SvelteURLSearchParams } from "svelte/reactivity";
 
     const { params }: { params: { profile: string } } = $props();
 

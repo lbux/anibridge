@@ -11,20 +11,19 @@
         Terminal,
         X,
     } from "@lucide/svelte";
+    import logo from "#lib/assets/favicon.svg";
+    import GitHubIcon from "#lib/components/icons/github-icon.svelte";
     import { fade } from "svelte/transition";
 
     import { resolve } from "$app/paths";
     import { page } from "$app/state";
-    import logo from "$lib/assets/favicon.svg";
-    import GitHubIcon from "$lib/components/icons/github-icon.svelte";
 
     import "../app.css";
 
+    import ToastHost from "#lib/components/toast-host.svelte";
+    import { apiFetch, buildWebSocketUrl } from "#lib/utils/api.ts";
+    import { createReconnectableWebSocket } from "#lib/utils/reconnectable-websocket.ts";
     import { Tooltip } from "bits-ui";
-
-    import ToastHost from "$lib/components/toast-host.svelte";
-    import { apiFetch, buildWebSocketUrl } from "$lib/utils/api";
-    import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
 
     let { children } = $props();
     let version = $state("?");

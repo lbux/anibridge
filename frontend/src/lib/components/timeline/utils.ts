@@ -1,7 +1,6 @@
+import type { DiffEntry } from "#lib/components/timeline/types.ts";
+import type { HistoryItem } from "#lib/types/api.ts";
 import { SvelteSet } from "svelte/reactivity";
-
-import type { DiffEntry } from "$lib/components/timeline/types";
-import type { HistoryItem } from "$lib/types/api";
 
 export function buildDiff(item: HistoryItem): DiffEntry[] {
     const before = item.before_state || {};

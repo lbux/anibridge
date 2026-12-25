@@ -2,12 +2,11 @@
     import { onMount } from "svelte";
 
     import { ArrowRight, LoaderCircle, Search } from "@lucide/svelte";
-    import { Popover } from "bits-ui";
-
     import {
         loadCapabilities,
         type FieldCapability,
-    } from "$lib/components/mappings/capabilities-cache";
+    } from "#lib/components/mappings/capabilities-cache.ts";
+    import { Popover } from "bits-ui";
 
     interface Props {
         value?: string;

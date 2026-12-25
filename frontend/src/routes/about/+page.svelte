@@ -14,11 +14,10 @@
         RefreshCcw,
         ServerCog,
     } from "@lucide/svelte";
-
-    import GitHubIcon from "$lib/components/icons/github-icon.svelte";
-    import type { AboutResponse, ProfileStatus } from "$lib/types/api";
-    import { apiJson } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
+    import GitHubIcon from "#lib/components/icons/github-icon.svelte";
+    import type { AboutResponse, ProfileStatus } from "#lib/types/api.ts";
+    import { apiJson } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
 
     let info: AboutResponse["info"] | null = $state(null);
     let processInfo: AboutResponse["process"] | null = $state(null);

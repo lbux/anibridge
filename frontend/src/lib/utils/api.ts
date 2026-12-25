@@ -1,4 +1,4 @@
-import { toast, type ToastType } from "$lib/utils/notify";
+import { toast, type ToastType } from "#lib/utils/notify.ts";
 
 function normalizePathPrefix(pathPrefix: string | null | undefined): string {
     if (!pathPrefix) return "";

@@ -2,10 +2,10 @@
     import { onMount } from "svelte";
 
     import { ArchiveRestore, ChevronRight, Folder } from "@lucide/svelte";
+    import type { StatusResponse } from "#lib/types/api.ts";
+    import { apiJson } from "#lib/utils/api.ts";
 
     import { resolve } from "$app/paths";
-    import type { StatusResponse } from "$lib/types/api";
-    import { apiJson } from "$lib/utils/api";
 
     let profiles: string[] = $state([]);
     let loading = $state(true);
@@ -74,7 +74,7 @@
             class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,32rem),1fr))] gap-4">
             {#each profiles as p (p)}
                 <a
-                    href={resolve(`/backups/${p}`)}
+                    href={resolve("/backups/[profile]", { profile: p })}
                     class="group cursor-pointer rounded-md border border-slate-800/80 bg-slate-900/50 p-4 text-left transition-colors hover:bg-slate-900/70 focus:ring-2 focus:ring-sky-600/40 focus:outline-none"
                     title={`Open backups for ${p}`}>
                     <div

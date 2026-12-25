@@ -1,8 +1,7 @@
 <script lang="ts">
     import { LoaderCircle, Pin, PinOff, RefreshCcw } from "@lucide/svelte";
+    import type { PinFieldOption } from "#lib/types/api.ts";
     import { SvelteSet } from "svelte/reactivity";
-
-    import type { PinFieldOption } from "$lib/types/api";
 
     interface Props {
         value?: string[];

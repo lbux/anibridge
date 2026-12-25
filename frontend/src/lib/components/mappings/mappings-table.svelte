@@ -1,11 +1,10 @@
 <script lang="ts">
+    import type { ColumnConfig } from "#lib/components/mappings/columns.ts";
+    import MappingCard from "#lib/components/mappings/mapping-card.svelte";
+    import type { Mapping, MappingEdge } from "#lib/types/api.ts";
+    import { preferredTitle } from "#lib/utils/anilist.ts";
+    import { externalProviderUrl } from "#lib/utils/provider-links.ts";
     import { Tooltip } from "bits-ui";
-
-    import type { ColumnConfig } from "$lib/components/mappings/columns";
-    import MappingCard from "$lib/components/mappings/mapping-card.svelte";
-    import type { Mapping, MappingEdge } from "$lib/types/api";
-    import { preferredTitle } from "$lib/utils/anilist";
-    import { externalProviderUrl } from "$lib/utils/provider-links";
 
     export interface Props {
         items: Mapping[];

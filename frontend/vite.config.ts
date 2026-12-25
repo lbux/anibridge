@@ -1,4 +1,6 @@
+import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { SvelteKitPWA } from "@vite-pwa/sveltekit";
 import { defineConfig } from "vite";
@@ -8,7 +10,11 @@ export default defineConfig({
     build: { target: "es2022", cssMinify: "lightningcss" },
     plugins: [
         tailwindcss(),
-        sveltekit(),
+        sveltekit({
+            adapter: adapter({ fallback: "index.html", strict: false }),
+            paths: { relative: true },
+            preprocess: vitePreprocess(),
+        }),
         SvelteKitPWA({
             registerType: "autoUpdate",
             includeAssets: [
@@ -58,7 +64,10 @@ export default defineConfig({
                     "The smart way to keep your anime lists perfectly synchronized.",
             },
         }),
-        compression({ algorithms: ["gzip", "brotli"] }),
+        compression({
+            algorithms: ["gzip", "brotli"],
+            include: /\.(?:css|html|js|json|mjs|svg|webmanifest)$/,
+        }),
     ],
     server: {
         proxy: {

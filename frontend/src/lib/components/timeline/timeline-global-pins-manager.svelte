@@ -2,22 +2,21 @@
     import { onMount } from "svelte";
 
     import { LoaderCircle, Pin, RefreshCcw, X } from "@lucide/svelte";
-
-    import PinFieldsEditor from "$lib/components/timeline/pin-fields-editor.svelte";
+    import PinFieldsEditor from "#lib/components/timeline/pin-fields-editor.svelte";
     import TimelineItem, {
         type PinsPanelContext,
-    } from "$lib/components/timeline/timeline-item.svelte";
-    import type { OutcomeMeta } from "$lib/components/timeline/types";
+    } from "#lib/components/timeline/timeline-item.svelte";
+    import type { OutcomeMeta } from "#lib/components/timeline/types.ts";
     import type {
         HistoryItem,
         PinFieldOption,
         PinListResponse,
         PinResponse,
         ProviderMediaMetadata,
-    } from "$lib/types/api";
-    import { apiFetch } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
-    import { clearPinOptionsCache, loadPinOptions } from "$lib/utils/pin-options";
+    } from "#lib/types/api.ts";
+    import { apiFetch } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { clearPinOptionsCache, loadPinOptions } from "#lib/utils/pin-options.ts";
 
     interface Props {
         profile: string;

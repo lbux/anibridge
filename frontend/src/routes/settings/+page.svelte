@@ -11,30 +11,29 @@
         Settings as SettingsIcon,
         TriangleAlert,
     } from "@lucide/svelte";
-    import { Tabs } from "bits-ui";
-
-    import YamlEditor from "$lib/components/code-editor/yaml-editor.svelte";
+    import YamlEditor from "#lib/components/code-editor/yaml-editor.svelte";
+    import SchemaFormNode from "#lib/components/config/schema-form-node.svelte";
     import {
         deepClone,
         humanizeKey,
         removeAtPath,
         setAtPath,
         stableStringify,
-    } from "$lib/components/config/schema-form";
-    import SchemaFormNode from "$lib/components/config/schema-form-node.svelte";
+    } from "#lib/components/config/schema-form.ts";
     import type {
         ConfigDocumentResponse,
         ConfigDocumentUpdateRequest,
         ConfigStructuredUpdateRequest,
         ConfigUpdateResponse,
-    } from "$lib/types/api";
+    } from "#lib/types/api.ts";
     import {
         anilistTitleLang,
         setAniListTitleLang,
         type TitleLanguage,
-    } from "$lib/utils/anilist";
-    import { apiFetch, apiJson, buildAppPath } from "$lib/utils/api";
-    import { toast } from "$lib/utils/notify";
+    } from "#lib/utils/anilist.ts";
+    import { apiFetch, apiJson, buildAppPath } from "#lib/utils/api.ts";
+    import { toast } from "#lib/utils/notify.ts";
+    import { Tabs } from "bits-ui";
 
     let loading = $state(true);
     let saving = $state(false);

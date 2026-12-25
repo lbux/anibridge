@@ -1,9 +1,8 @@
 <script lang="ts">
     import { ArrowRight, FileDiff } from "@lucide/svelte";
-
-    import type { DiffEntry, ItemDiffUi } from "$lib/components/timeline/types";
-    import { buildDiff, truncateValue } from "$lib/components/timeline/utils";
-    import type { HistoryItem } from "$lib/types/api";
+    import type { DiffEntry, ItemDiffUi } from "#lib/components/timeline/types.ts";
+    import { buildDiff, truncateValue } from "#lib/components/timeline/utils.ts";
+    import type { HistoryItem } from "#lib/types/api.ts";
 
     interface Props {
         item: HistoryItem;

@@ -1,6 +1,5 @@
 import type { Circle } from "@lucide/svelte";
-
-import type { HistoryItem } from "$lib/types/api";
+import type { HistoryItem } from "#lib/types/api.ts";
 
 export type DiffStatus = "added" | "removed" | "changed" | "unchanged";
 

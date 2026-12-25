@@ -1,16 +1,15 @@
 <script lang="ts">
     import { Info, Plus, RefreshCcw, Save, Trash2 } from "@lucide/svelte";
-    import { Tooltip } from "bits-ui";
-
     import type {
         Mapping,
         MappingDetail,
         MappingOverridePayload,
         MappingTarget,
         TargetPayload,
-    } from "$lib/types/api";
-    import Modal from "$lib/ui/modal.svelte";
-    import { apiFetch } from "$lib/utils/api";
+    } from "#lib/types/api.ts";
+    import Modal from "#lib/ui/modal.svelte";
+    import { apiFetch } from "#lib/utils/api.ts";
+    import { Tooltip } from "bits-ui";
 
     interface Props {
         open: boolean;

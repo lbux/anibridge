@@ -1,4 +1,4 @@
-import { apiJson } from "$lib/utils/api";
+import { apiJson } from "#lib/utils/api.ts";
 
 export type OperatorToken = "=" | ">" | ">=" | "<" | "<=" | "*" | "?" | "in" | "range";
 

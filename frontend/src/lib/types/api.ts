@@ -1,4 +1,4 @@
-import type { Media as AniListMedia } from "$lib/types/anilist";
+import type { Media as AniListMedia } from "#lib/types/anilist.ts";
 
 // --- Generic ---
 export type ApiResult<T> = Promise<T>;

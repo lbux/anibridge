@@ -2,13 +2,12 @@
     import { onMount } from "svelte";
 
     import { ArchiveRestore, Eye, LoaderCircle, RefreshCcw } from "@lucide/svelte";
-
-    import JsonCodeBlock from "$lib/components/json-code-block.svelte";
-    import type { BackupMeta } from "$lib/types/api";
-    import Modal from "$lib/ui/modal.svelte";
-    import { apiJson } from "$lib/utils/api";
-    import { humanDuration, humanSize } from "$lib/utils/human";
-    import { toast } from "$lib/utils/notify";
+    import JsonCodeBlock from "#lib/components/json-code-block.svelte";
+    import type { BackupMeta } from "#lib/types/api.ts";
+    import Modal from "#lib/ui/modal.svelte";
+    import { apiJson } from "#lib/utils/api.ts";
+    import { humanDuration, humanSize } from "#lib/utils/human.ts";
+    import { toast } from "#lib/utils/notify.ts";
 
     const { params }: { params: { profile: string } } = $props();
 

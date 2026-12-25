@@ -1,5 +1,5 @@
-import type { PinFieldOption, PinOptionsResponse } from "$lib/types/api";
-import { apiFetch } from "$lib/utils/api";
+import type { PinFieldOption, PinOptionsResponse } from "#lib/types/api.ts";
+import { apiFetch } from "#lib/utils/api.ts";
 
 interface PinOptionsState {
     cache: PinFieldOption[] | null;

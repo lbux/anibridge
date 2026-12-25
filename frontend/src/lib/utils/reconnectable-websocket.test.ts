@@ -1,6 +1,5 @@
+import { createReconnectableWebSocket } from "#lib/utils/reconnectable-websocket.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { createReconnectableWebSocket } from "$lib/utils/reconnectable-websocket";
 
 class MockWebSocket {
     static instances: MockWebSocket[] = [];
