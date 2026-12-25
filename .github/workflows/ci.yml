@@ -112,10 +112,6 @@ jobs:
             id-token: write
 
         steps:
-            - name: Set lowercase repository name
-              run: |
-                  echo "IMAGE_NAME_LC=$(echo ${{ github.event.repository.name }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -183,13 +179,3 @@ jobs:
                   sbom: false
                   cache-from: type=gha
                   cache-to: type=gha,mode=max
-
-            - name: Delete untagged packages
-              uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
-              continue-on-error: true
-              with:
-                  delete-untagged: true
-                  delete-ghost-images: true
-                  delete-orphaned-images: true
-                  validate: true
-                  package: ${{ env.IMAGE_NAME_LC }}
