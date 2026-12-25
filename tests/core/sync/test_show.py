@@ -2208,6 +2208,31 @@ async def test_anidb_regular_scope_does_not_identify_a_later_season(
 
 
 @pytest.mark.asyncio
+async def test_episode_number_progress_uses_shoko_season_anidb_id(
+    show_client: ShowSyncClient, sync_db: AnibridgeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    regular = ("anidb", "123", "R")
+    show, seasons, episodes = build_multi_season_show()
+    monkeypatch.setattr(seasons[1], "provider_ids", {"AniDB": 123}, raising=False)
+    episodes[0]._view_count = episodes[1]._view_count = episodes[3]._view_count = 0
+    show_client.show_progress_mode = ShowProgressMode.BY_NUMBER
+    _, entry = _index_entry(show_client, 286)
+    entry.status, entry.progress = ListStatus.CURRENT, 42
+
+    def resolve_edges(descriptors, *args, **kwargs):
+        assert regular in descriptors
+        return {("anilist", "1", None): {regular: [("1-52", "235-286")]}}
+
+    monkeypatch.setattr(
+        show_client.animap_client, "resolve_edges_grouped", resolve_edges
+    )
+
+    await show_client.process_media(cast(LibraryShowProtocol, show))
+
+    assert entry.progress == 235
+
+
+@pytest.mark.asyncio
 async def test_search_does_not_reintroduce_an_explicitly_excluded_episode(
     show_client: ShowSyncClient, sync_db: AnibridgeDb, monkeypatch: pytest.MonkeyPatch
 ) -> None:

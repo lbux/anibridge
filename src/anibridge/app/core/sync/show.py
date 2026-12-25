@@ -246,7 +246,9 @@ class ShowSyncClient(BaseSyncClient[LibraryShow, LibrarySeason, LibraryEpisode])
             descriptor
             for season in item.seasons()
             if season.index not in scanned_seasons
-            for descriptor in season.mapping_descriptors()
+            for descriptor in (
+                self._shoko_season_descriptors(season) or season.mapping_descriptors()
+            )
         )
         if inactive_descriptors:
             [targets] = await resolve_list_targets_batch(
@@ -335,31 +337,42 @@ class ShowSyncClient(BaseSyncClient[LibraryShow, LibrarySeason, LibraryEpisode])
                 continue
 
             season = seasons[season_index]
-            raw_item = getattr(season, "_item", getattr(season, "item", None))
-            pids = getattr(
-                season, "provider_ids", getattr(raw_item, "provider_ids", {})
-            )
-
-            s_anidb = None
-            if isinstance(pids, dict):
-                s_anidb = pids.get("anidb") or pids.get("AniDB") or pids.get("Anidb")
-            if s_anidb:
-                final_descriptors = (("anidb", str(s_anidb), "R"),)
-            else:
-                final_descriptors = (
-                    *season.mapping_descriptors(),
-                    *item.mapping_descriptors(),
-                )
             payloads.append(
                 (
                     season_index,
                     season,
                     tuple(episodes),
-                    final_descriptors,
+                    self._season_mapping_descriptors(item, season),
                 )
             )
 
         return tuple(payloads)
+
+    @staticmethod
+    def _shoko_season_descriptors(
+        season: LibrarySeason,
+    ) -> tuple[MappingDescriptor, ...]:
+        """Use the season's AniDB ID when Shoko splits a show into seasons."""
+        raw_item = getattr(season, "_item", getattr(season, "item", None))
+        provider_ids = getattr(
+            season, "provider_ids", getattr(raw_item, "provider_ids", {})
+        )
+        if not isinstance(provider_ids, dict):
+            return ()
+        anidb_id = (
+            provider_ids.get("anidb")
+            or provider_ids.get("AniDB")
+            or provider_ids.get("Anidb")
+        )
+        return (("anidb", str(anidb_id), "R"),) if anidb_id else ()
+
+    def _season_mapping_descriptors(
+        self, item: LibraryShow, season: LibrarySeason
+    ) -> tuple[MappingDescriptor, ...]:
+        return self._shoko_season_descriptors(season) or (
+            *season.mapping_descriptors(),
+            *item.mapping_descriptors(),
+        )
 
     @lru_cache(maxsize=32)
     async def _resolve_season_targets(
@@ -785,7 +798,7 @@ class ShowSyncClient(BaseSyncClient[LibraryShow, LibrarySeason, LibraryEpisode])
         mappings: Sequence[AnibridgeDescriptorMapping],
     ) -> tuple[tuple[LibraryEpisode, ...], _WatchProjection]:
         """Separate attributable episodes from watches with ambiguous numbering."""
-        descriptors = (*season.mapping_descriptors(), *item.mapping_descriptors())
+        descriptors = self._season_mapping_descriptors(item, season)
         ambiguous = self._ambiguous_episode_descriptors(item) if season.index else ()
         if season.index == 0:
             descriptors = tuple(
@@ -820,15 +833,27 @@ class ShowSyncClient(BaseSyncClient[LibraryShow, LibrarySeason, LibraryEpisode])
         regular_seasons = [season for season in item.seasons() if season.index > 0]
         if len(regular_seasons) == 1 and regular_seasons[0].index == 1:
             return frozenset()
+        shoko_descriptors = {
+            descriptor
+            for season in regular_seasons
+            for descriptor in self._shoko_season_descriptors(season)
+        }
         uses = Counter(
             descriptor
             for season in regular_seasons
-            for descriptor in set(season.mapping_descriptors())
+            for descriptor in set(
+                self._shoko_season_descriptors(season) or season.mapping_descriptors()
+            )
         )
         return frozenset(item.mapping_descriptors()) | frozenset(
             descriptor
             for descriptor, count in uses.items()
-            if count > 1 or (descriptor[0] == "anidb" and descriptor[2] == "R")
+            if count > 1
+            or (
+                descriptor[0] == "anidb"
+                and descriptor[2] == "R"
+                and descriptor not in shoko_descriptors
+            )
         )
 
     def _debug_log_title(
